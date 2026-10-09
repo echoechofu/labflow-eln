@@ -110,8 +110,8 @@ The workspace contains `labflow.sqlite` and `files/`. Original attachments remai
 
 ## Download and platform status
 
-- [macOS 0.1.7 for Apple Silicon](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.7) — macOS 12 or later. This release introduces signed update manifests, startup update checks, user-confirmed download, and install-and-restart.
-- [Windows 0.1.7 for x64](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.7) — Windows 10/11, distributed as a Setup.exe installer. This build includes the bundled MCP server and signed in-app update support for later releases.
+- [macOS 0.1.8 for Apple Silicon](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8) — macOS 12 or later. Record attachments can be deleted with dependency-aware confirmation, and externally edited files can refresh their hash, size, and image preview.
+- [Windows 0.1.8 for x64](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8) — Windows 10/11, distributed as a Setup.exe installer with the same Record attachment management and signed in-app update support.
 - [Public installation guide](https://github.com/echoechofu/labflow-releases#readme)
 - [Release changelog](https://github.com/echoechofu/labflow-releases/blob/main/CHANGELOG.md)
 

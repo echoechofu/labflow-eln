@@ -110,8 +110,8 @@ Windows: %APPDATA%\LabFlow\
 
 ## 下载与平台状态
 
-- [macOS 0.1.7 Apple Silicon 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.7)：支持 macOS 12 及以上系统。本版本加入更新签名、启动时检查更新、用户确认下载，以及安装并重启。
-- [Windows 0.1.7 x64 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.7)：支持 Windows 10/11，提供 Setup.exe 安装包；本版本内置 MCP Server，并支持后续版本的签名应用内更新。
+- [macOS 0.1.8 Apple Silicon 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8)：支持 macOS 12 及以上系统。Record 实验文件支持带依赖提示的删除，以及外部编辑后的哈希、大小和图片预览刷新。
+- [Windows 0.1.8 x64 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8)：支持 Windows 10/11，提供 Setup.exe 安装包，并包含相同的 Record 实验文件管理与签名应用内更新。
 - [公开安装说明](https://github.com/echoechofu/labflow-releases#readme)
 - [版本更新记录](https://github.com/echoechofu/labflow-releases/blob/main/CHANGELOG.md)
 
