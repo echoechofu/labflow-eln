@@ -6,6 +6,7 @@ import {
   insertFileReferences,
   insertImageReference,
   parseRecordBody,
+  removeAttachmentReferences,
 } from "../src/recordBodyFormat";
 
 test("record body parser preserves text around inline attachment references", () => {
@@ -47,4 +48,13 @@ test("image insertion creates a stable reference at the cursor", () => {
 test("caption derives from either macOS or Windows paths", () => {
   assert.equal(imageCaptionFromPath("/tmp/Day 3.png"), "Day 3");
   assert.equal(imageCaptionFromPath("C:\\Data\\WB.tiff"), "WB");
+});
+
+test("attachment removal clears image and file references while preserving text", () => {
+  const content =
+    "before\n![Image](labflow-attachment://attachment-1)\n[附件](labflow-file://attachment-1)\nafter";
+  assert.equal(
+    removeAttachmentReferences(content, "attachment-1"),
+    "before\n\n\nafter",
+  );
 });

@@ -4,8 +4,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { RecordAttachment, RecordItem } from "./domain";
 import {
   chooseRecordFiles,
+  deleteRecordAttachment,
   insertRecordFiles,
   openRecordAttachment,
+  refreshRecordAttachment,
   saveRecordAttachmentAs,
   uid,
 } from "./repository";
@@ -16,11 +18,13 @@ export function RecordFiles({
   record,
   changed,
   onInsert,
+  onDeleted,
   onBusy,
 }: {
   record: RecordItem;
   changed: () => void;
   onInsert: (attachment: RecordAttachment) => void;
+  onDeleted: (attachmentId: string) => void;
   onBusy: (busy: boolean) => void;
 }) {
   const [progress, setProgress] = useState("");
@@ -30,6 +34,8 @@ export function RecordFiles({
   const [dragging, setDragging] = useState(false);
   const [dropError, setDropError] = useState("");
   const busy = useRef(false);
+  const openedAttachment = useRef<RecordAttachment | undefined>(undefined);
+  const leftLabFlowAfterOpen = useRef(false);
   const dropZone = useRef<HTMLElement>(null);
   const attachments = [
     ...new Map(
@@ -119,11 +125,121 @@ export function RecordFiles({
       unlisten?.();
     };
   }, []);
+  useEffect(() => {
+    const onBlur = () => {
+      if (openedAttachment.current) leftLabFlowAfterOpen.current = true;
+    };
+    const onFocus = () => {
+      if (!openedAttachment.current || !leftLabFlowAfterOpen.current) return;
+      setMessage(
+        `已返回 LabFlow。如果修改并保存了“${openedAttachment.current.fileName}”，请点击该文件的“刷新文件信息”。`,
+      );
+      leftLabFlowAfterOpen.current = false;
+    };
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
   async function action(run: () => Promise<unknown>) {
     try {
       await run();
     } catch (error) {
       setMessage(String(error instanceof Error ? error.message : error));
+    }
+  }
+  async function openAttachment(attachment: RecordAttachment) {
+    openedAttachment.current = attachment;
+    leftLabFlowAfterOpen.current = false;
+    setMessage("");
+    try {
+      await openRecordAttachment(record.id, attachment.id);
+    } catch (error) {
+      openedAttachment.current = undefined;
+      throw error;
+    }
+  }
+  async function refreshAttachment(attachment: RecordAttachment) {
+    if (busy.current) return;
+    busy.current = true;
+    onBusy(true);
+    setProgress(`正在刷新：${attachment.fileName}`);
+    setMessage("");
+    try {
+      const result = await refreshRecordAttachment({
+        recordId: record.id,
+        attachmentId: attachment.id,
+        changeId: uid("record-change"),
+        changedAt: new Date().toISOString(),
+      });
+      if (result.changed) {
+        setMessage(`已更新“${attachment.fileName}”的哈希、大小和预览信息。`);
+        changed();
+      } else {
+        setMessage(`“${attachment.fileName}”的内容和文件信息没有变化。`);
+      }
+      openedAttachment.current = undefined;
+    } finally {
+      setProgress("");
+      busy.current = false;
+      onBusy(false);
+    }
+  }
+  async function removeAttachment(
+    attachment: RecordAttachment,
+    referenced: boolean,
+  ) {
+    const effects = attachment.isAssayRaw
+      ? "该文件属于检测数据导入，删除后对应的原始测量和分析数据也会一并删除。"
+      : referenced
+        ? "删除后，正文中的图片或附件引用也会一并移除。"
+        : "该文件尚未插入正文。";
+    const bodyEffect =
+      attachment.isAssayRaw && referenced
+        ? "\n正文中的图片或附件引用也会一并移除。"
+        : "";
+    if (
+      !window.confirm(
+        `确定删除“${attachment.fileName}”吗？\n${effects}${bodyEffect}\n此操作无法恢复。`,
+      )
+    )
+      return;
+    if (busy.current) return;
+    busy.current = true;
+    onBusy(true);
+    setProgress(`正在删除：${attachment.fileName}`);
+    setMessage("");
+    try {
+      const result = await deleteRecordAttachment({
+        recordId: record.id,
+        attachmentId: attachment.id,
+        changeId: uid("record-change"),
+        changedAt: new Date().toISOString(),
+      });
+      if (preview === attachment.id) setPreview(undefined);
+      if (openedAttachment.current?.id === attachment.id)
+        openedAttachment.current = undefined;
+      onDeleted(attachment.id);
+      changed();
+      const details = [
+        result.removedBodyReference ? "已移除正文引用" : "",
+        result.deletedRawMeasurements
+          ? `已删除 ${result.deletedRawMeasurements} 条原始测量`
+          : "",
+        result.deletedAnalyses
+          ? `已删除 ${result.deletedAnalyses} 项依赖分析`
+          : "",
+        result.cleanupWarning || "",
+      ].filter(Boolean);
+      setMessage(
+        `已删除“${attachment.fileName}”${details.length ? `：${details.join("；")}` : "。"}`,
+      );
+    } finally {
+      setProgress("");
+      busy.current = false;
+      onBusy(false);
     }
   }
   return (
@@ -220,11 +336,7 @@ export function RecordFiles({
                 )}
                 <button
                   className="secondary"
-                  onClick={() =>
-                    void action(() =>
-                      openRecordAttachment(record.id, attachment.id),
-                    )
-                  }
+                  onClick={() => void action(() => openAttachment(attachment))}
                 >
                   打开
                 </button>
@@ -241,9 +353,27 @@ export function RecordFiles({
                 <button
                   className="secondary"
                   disabled={!!progress}
+                  onClick={() =>
+                    void action(() => refreshAttachment(attachment))
+                  }
+                >
+                  刷新文件信息
+                </button>
+                <button
+                  className="secondary"
+                  disabled={!!progress}
                   onClick={() => onInsert(attachment)}
                 >
                   插入正文
+                </button>
+                <button
+                  className="danger"
+                  disabled={!!progress}
+                  onClick={() =>
+                    void action(() => removeAttachment(attachment, !!reference))
+                  }
+                >
+                  删除
                 </button>
               </div>
               {preview === attachment.id && (

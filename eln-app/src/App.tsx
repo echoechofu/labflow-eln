@@ -55,6 +55,7 @@ import {
   insertFileReferences,
   insertImageReference,
   parseRecordBody,
+  removeAttachmentReferences,
 } from "./recordBodyFormat";
 import {
   buildTaskGraph,
@@ -1622,6 +1623,12 @@ function RecordsPage({
       );
     });
   };
+  const removeDeletedAttachmentFromDraft = (attachmentId: string) => {
+    if (!editingBody) return;
+    setBodyDraft((content) =>
+      removeAttachmentReferences(content, attachmentId),
+    );
+  };
   const openAttachment = async (attachment: RecordAttachment) => {
     if (!record) return;
     setAttachmentMessage("");
@@ -2245,6 +2252,7 @@ function RecordsPage({
                   record={record}
                   changed={changed}
                   onInsert={insertExistingAttachment}
+                  onDeleted={removeDeletedAttachmentFromDraft}
                   onBusy={setArchivingFiles}
                 />
                 {!!record.analysisSections?.length && (

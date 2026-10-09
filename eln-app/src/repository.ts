@@ -363,6 +363,38 @@ export async function insertRecordFiles(request: {
   desktopOnly();
   return invoke<RecordAttachment[]>("insert_record_files", { request });
 }
+export interface DeleteRecordAttachmentResult {
+  removedBodyReference: boolean;
+  deletedRawMeasurements: number;
+  deletedAnalyses: number;
+  cleanupWarning?: string;
+}
+export async function deleteRecordAttachment(request: {
+  recordId: string;
+  attachmentId: string;
+  changeId: string;
+  changedAt: string;
+}) {
+  desktopOnly();
+  return invoke<DeleteRecordAttachmentResult>("delete_record_attachment", {
+    request,
+  });
+}
+export interface RefreshRecordAttachmentResult {
+  changed: boolean;
+  attachment: RecordAttachment;
+}
+export async function refreshRecordAttachment(request: {
+  recordId: string;
+  attachmentId: string;
+  changeId: string;
+  changedAt: string;
+}) {
+  desktopOnly();
+  return invoke<RefreshRecordAttachmentResult>("refresh_record_attachment", {
+    request,
+  });
+}
 export async function openRecordAttachment(
   recordId: string,
   attachmentId: string,

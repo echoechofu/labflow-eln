@@ -35,6 +35,20 @@ export function parseRecordBody(content: string): RecordBodySegment[] {
   return segments;
 }
 
+export function removeAttachmentReferences(
+  content: string,
+  attachmentId: string,
+) {
+  const escapedId = attachmentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return content.replace(
+    new RegExp(
+      `!?\\[[^\\]\\r\\n]*\\]\\(labflow-(?:attachment|file):\\/\\/${escapedId}\\)`,
+      "g",
+    ),
+    "",
+  );
+}
+
 export function attachmentLabelFromPath(path: string) {
   return safeCaption(path.split(/[\\/]/).at(-1) || "附件") || "附件";
 }

@@ -1340,6 +1340,42 @@ async fn insert_record_files(
 }
 
 #[tauri::command]
+fn delete_record_attachment(
+    app: AppHandle,
+    state: State<DatabaseState>,
+    request: record_attachment_service::DeleteRecordAttachmentRequest,
+) -> Result<record_attachment_service::DeleteRecordAttachmentResult, String> {
+    let mut connection = state
+        .0
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    record_attachment_service::delete_record_attachment(
+        &mut connection,
+        &attachments_dir(&app)?,
+        &request,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn refresh_record_attachment(
+    app: AppHandle,
+    state: State<DatabaseState>,
+    request: record_attachment_service::RefreshRecordAttachmentRequest,
+) -> Result<record_attachment_service::RefreshRecordAttachmentResult, String> {
+    let mut connection = state
+        .0
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    record_attachment_service::refresh_record_attachment(
+        &mut connection,
+        &app_data_dir(&app)?,
+        &request,
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn open_record_attachment(
     app: AppHandle,
     state: State<DatabaseState>,
@@ -2274,6 +2310,8 @@ pub fn run() {
             update_record_body,
             insert_record_image,
             insert_record_files,
+            delete_record_attachment,
+            refresh_record_attachment,
             open_record_attachment,
             save_record_attachment_as,
             begin_record_bundle_pdf,

@@ -50,6 +50,40 @@ pub struct InsertRecordFilesRequest {
     pub archive_only: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteRecordAttachmentRequest {
+    pub record_id: String,
+    pub attachment_id: String,
+    pub change_id: String,
+    pub changed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteRecordAttachmentResult {
+    pub removed_body_reference: bool,
+    pub deleted_raw_measurements: usize,
+    pub deleted_analyses: usize,
+    pub cleanup_warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshRecordAttachmentRequest {
+    pub record_id: String,
+    pub attachment_id: String,
+    pub change_id: String,
+    pub changed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshRecordAttachmentResult {
+    pub changed: bool,
+    pub attachment: RecordAttachment,
+}
+
 #[derive(Debug)]
 pub struct AttachmentBytes {
     pub bytes: Vec<u8>,
@@ -145,6 +179,67 @@ fn remove_created_directory(path: &Path) {
     if path.exists() {
         let _ = fs::remove_dir_all(path);
     }
+}
+
+fn remove_attachment_references(content: &str, attachment_id: &str) -> (String, bool) {
+    let mut updated = content.to_owned();
+    let mut removed = false;
+    for scheme in ["labflow-attachment://", "labflow-file://"] {
+        let target = format!("{scheme}{attachment_id}");
+        while let Some(target_start) = updated.find(&target) {
+            let target_end = target_start + target.len();
+            if updated.as_bytes().get(target_end) != Some(&b')') {
+                break;
+            }
+            let Some(label_start) = updated[..target_start].rfind('[') else {
+                break;
+            };
+            if !updated[label_start..target_start].ends_with("](") {
+                break;
+            }
+            let marker_start =
+                if label_start > 0 && updated.as_bytes().get(label_start - 1) == Some(&b'!') {
+                    label_start - 1
+                } else {
+                    label_start
+                };
+            updated.replace_range(marker_start..=target_end, "");
+            removed = true;
+        }
+    }
+    (updated, removed)
+}
+
+fn attachment_json(attachment: &RecordAttachment) -> Result<String, RecordServiceError> {
+    serde_json::to_string(attachment)
+        .map_err(|error| RecordServiceError::Persistence(error.to_string()))
+}
+
+fn read_attachment(
+    connection: &Connection,
+    record_id: &str,
+    attachment_id: &str,
+) -> Result<RecordAttachment, RecordServiceError> {
+    connection
+        .query_row(
+            "SELECT id,file_name,relative_path,mime_type,size,content_sha256,preview_relative_path,width_px,height_px FROM attachments WHERE id=?1 AND record_id=?2",
+            params![attachment_id, record_id],
+            |row| {
+                Ok(RecordAttachment {
+                    id: row.get(0)?,
+                    file_name: row.get(1)?,
+                    relative_path: row.get(2)?,
+                    mime_type: row.get(3)?,
+                    size: row.get(4)?,
+                    content_sha256: row.get(5)?,
+                    preview_relative_path: row.get(6)?,
+                    width_px: row.get(7)?,
+                    height_px: row.get(8)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| RecordServiceError::NotFound("Attachment not found.".into()))
 }
 
 pub fn insert_record_image(
@@ -642,6 +737,348 @@ pub fn save_record_attachment_as(
         .map_err(|error| RecordServiceError::Persistence(error.to_string()))
 }
 
+pub fn delete_record_attachment(
+    connection: &mut Connection,
+    files_root: &Path,
+    request: &DeleteRecordAttachmentRequest,
+) -> Result<DeleteRecordAttachmentResult, RecordServiceError> {
+    if !valid_id(&request.attachment_id) || !valid_id(&request.change_id) {
+        return Err(RecordServiceError::Validation(
+            "Attachment or change id contains unsupported characters.".into(),
+        ));
+    }
+    let attachment = read_attachment(connection, &request.record_id, &request.attachment_id)?;
+    let raw_import_id: Option<String> = connection
+        .query_row(
+            "SELECT id FROM assay_raw_imports WHERE record_id=?1 AND attachment_id=?2",
+            params![request.record_id, request.attachment_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let measurement_ids = if let Some(import_id) = &raw_import_id {
+        let mut statement =
+            connection.prepare("SELECT id FROM assay_raw_measurements WHERE import_id=?1")?;
+        let rows = statement.query_map([import_id], |row| row.get::<_, String>(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        ids
+    } else {
+        Vec::new()
+    };
+
+    let mut delta_ct_ids = Vec::new();
+    if !measurement_ids.is_empty() {
+        let mut statement = connection
+            .prepare("SELECT id,config_json FROM qpcr_delta_ct_analyses WHERE record_id=?1")?;
+        let rows = statement.query_map([&request.record_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, config_raw) = row?;
+            let config: Value = serde_json::from_str(&config_raw)
+                .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+            let uses_deleted_measurement =
+                config["includedMeasurementIds"]
+                    .as_array()
+                    .is_some_and(|ids| {
+                        ids.iter().filter_map(Value::as_str).any(|id| {
+                            measurement_ids
+                                .iter()
+                                .any(|measurement_id| measurement_id == id)
+                        })
+                    });
+            if uses_deleted_measurement {
+                delta_ct_ids.push(id);
+            }
+        }
+    }
+    let delta_ct_ids_json = serde_json::to_string(&delta_ct_ids)
+        .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+    let mut delta_delta_ct_ids = Vec::new();
+    if !delta_ct_ids.is_empty() {
+        let mut statement = connection.prepare(
+            "SELECT id FROM qpcr_delta_delta_ct_analyses WHERE record_id=?1 AND delta_ct_analysis_id IN (SELECT value FROM json_each(?2))",
+        )?;
+        let rows = statement.query_map(params![request.record_id, delta_ct_ids_json], |row| {
+            row.get::<_, String>(0)
+        })?;
+        for row in rows {
+            delta_delta_ct_ids.push(row?);
+        }
+    }
+    let delta_delta_ct_ids_json = serde_json::to_string(&delta_delta_ct_ids)
+        .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+
+    let current_raw: String = connection
+        .query_row(
+            "SELECT current_data_json FROM records WHERE id=?1",
+            [&request.record_id],
+            |row| row.get(0),
+        )
+        .map_err(|_| RecordServiceError::NotFound("Record not found".into()))?;
+    let mut current: Value = serde_json::from_str(&current_raw)
+        .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+    let old_body = current
+        .get("renderedContent")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let (new_body, removed_body_reference) =
+        remove_attachment_references(&old_body, &request.attachment_id);
+    if removed_body_reference {
+        current["renderedContent"] = Value::String(new_body.clone());
+    }
+    let old_sections = current
+        .get("analysisSections")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let mut removed_analysis_sections = false;
+    if let Some(sections) = current
+        .get_mut("analysisSections")
+        .and_then(Value::as_array_mut)
+    {
+        let original_len = sections.len();
+        sections.retain(|section| {
+            let id = section.get("id").and_then(Value::as_str).unwrap_or("");
+            !delta_ct_ids.iter().any(|candidate| candidate == id)
+                && !delta_delta_ct_ids.iter().any(|candidate| candidate == id)
+        });
+        removed_analysis_sections = sections.len() != original_len;
+    }
+    let new_sections = current
+        .get("analysisSections")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+
+    let directory = files_root.join(&request.attachment_id);
+    let staged_directory = files_root.join(format!(
+        ".delete-{}-{}",
+        request.attachment_id, request.change_id
+    ));
+    let staged = directory.exists();
+    if staged {
+        fs::rename(&directory, &staged_directory)
+            .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+    }
+
+    let transaction_result = (|| {
+        let transaction = connection.transaction()?;
+        if !delta_delta_ct_ids.is_empty() {
+            transaction.execute(
+                "DELETE FROM qpcr_delta_delta_ct_analyses WHERE record_id=?1 AND id IN (SELECT value FROM json_each(?2))",
+                params![request.record_id, delta_delta_ct_ids_json],
+            )?;
+        }
+        if !delta_ct_ids.is_empty() {
+            transaction.execute(
+                "DELETE FROM qpcr_delta_ct_analyses WHERE record_id=?1 AND id IN (SELECT value FROM json_each(?2))",
+                params![request.record_id, delta_ct_ids_json],
+            )?;
+        }
+        let deleted_raw_measurements = if let Some(import_id) = &raw_import_id {
+            let count = transaction.execute(
+                "DELETE FROM assay_raw_measurements WHERE import_id=?1",
+                [import_id],
+            )?;
+            transaction.execute("DELETE FROM assay_raw_imports WHERE id=?1", [import_id])?;
+            count
+        } else {
+            0
+        };
+        transaction.execute(
+            "DELETE FROM attachments WHERE id=?1 AND record_id=?2",
+            params![request.attachment_id, request.record_id],
+        )?;
+        transaction.execute(
+            "UPDATE records SET current_data_json=?2,updated_at=?3 WHERE id=?1",
+            params![request.record_id, current.to_string(), request.changed_at],
+        )?;
+        transaction.execute(
+            "INSERT INTO record_changes (id,record_id,field_path,old_value_json,new_value_json,actor_id,changed_at) VALUES (?1,?2,?3,?4,'null','local_user',?5)",
+            params![
+                format!("{}-attachment", request.change_id),
+                request.record_id,
+                format!("attachments.{}", request.attachment_id),
+                attachment_json(&attachment)?,
+                request.changed_at
+            ],
+        )?;
+        if removed_body_reference {
+            transaction.execute(
+                "INSERT INTO record_changes (id,record_id,field_path,old_value_json,new_value_json,actor_id,changed_at) VALUES (?1,?2,'renderedContent',?3,?4,'local_user',?5)",
+                params![
+                    format!("{}-body", request.change_id),
+                    request.record_id,
+                    json!(old_body).to_string(),
+                    json!(new_body).to_string(),
+                    request.changed_at
+                ],
+            )?;
+        }
+        if removed_analysis_sections {
+            transaction.execute(
+                "INSERT INTO record_changes (id,record_id,field_path,old_value_json,new_value_json,actor_id,changed_at) VALUES (?1,?2,'analysisSections',?3,?4,'local_user',?5)",
+                params![
+                    format!("{}-analysis", request.change_id),
+                    request.record_id,
+                    old_sections.to_string(),
+                    new_sections.to_string(),
+                    request.changed_at
+                ],
+            )?;
+        }
+        transaction.commit()?;
+        Ok::<usize, RecordServiceError>(deleted_raw_measurements)
+    })();
+    let deleted_raw_measurements = match transaction_result {
+        Ok(count) => count,
+        Err(error) => {
+            if staged {
+                let _ = fs::rename(&staged_directory, &directory);
+            }
+            return Err(error);
+        }
+    };
+    let cleanup_warning = if staged {
+        fs::remove_dir_all(&staged_directory)
+            .err()
+            .map(|error| format!("附件已从 Record 删除，但文件清理失败：{error}"))
+    } else {
+        None
+    };
+    Ok(DeleteRecordAttachmentResult {
+        removed_body_reference,
+        deleted_raw_measurements,
+        deleted_analyses: delta_ct_ids.len() + delta_delta_ct_ids.len(),
+        cleanup_warning,
+    })
+}
+
+pub fn refresh_record_attachment(
+    connection: &mut Connection,
+    app_data_root: &Path,
+    request: &RefreshRecordAttachmentRequest,
+) -> Result<RefreshRecordAttachmentResult, RecordServiceError> {
+    if !valid_id(&request.attachment_id) || !valid_id(&request.change_id) {
+        return Err(RecordServiceError::Validation(
+            "Attachment or change id contains unsupported characters.".into(),
+        ));
+    }
+    let old = read_attachment(connection, &request.record_id, &request.attachment_id)?;
+    let source = portable_file_path(app_data_root, &old.relative_path)
+        .ok_or_else(|| RecordServiceError::Persistence("Attachment locator is invalid.".into()))?;
+    let metadata = fs::metadata(&source).map_err(|error| {
+        RecordServiceError::NotFound(format!("Attachment file is missing: {error}"))
+    })?;
+    if !metadata.is_file() {
+        return Err(RecordServiceError::Validation(
+            "Attachment path is not a file.".into(),
+        ));
+    }
+    let content_sha256 = sha256_file(&source)?;
+    let mime_type = mime_type_for_file(Path::new(&old.file_name)).to_owned();
+    let directory = source.parent().ok_or_else(|| {
+        RecordServiceError::Persistence("Attachment directory is invalid.".into())
+    })?;
+    let decoded_image = ImageReader::open(&source)
+        .ok()
+        .and_then(|reader| reader.with_guessed_format().ok())
+        .and_then(|reader| image_details(reader.format()?).map(|details| (reader, details)))
+        .and_then(|(reader, details)| reader.decode().ok().map(|image| (image, details)));
+    let (preview_relative_path, width_px, height_px) =
+        if let Some((image, _details)) = decoded_image {
+            let preview_name = format!("preview-{}.png", &content_sha256[..16]);
+            let preview_path = directory.join(&preview_name);
+            let temporary_preview = directory.join(format!(".{preview_name}.tmp"));
+            image
+                .thumbnail(PREVIEW_MAX_EDGE, PREVIEW_MAX_EDGE)
+                .to_rgba8()
+                .save_with_format(&temporary_preview, ImageFormat::Png)
+                .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+            if preview_path.exists() {
+                fs::remove_file(&preview_path)
+                    .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+            }
+            fs::rename(&temporary_preview, &preview_path)
+                .map_err(|error| RecordServiceError::Persistence(error.to_string()))?;
+            (
+                Some(format!("files/{}/{}", request.attachment_id, preview_name)),
+                Some(image.width() as i64),
+                Some(image.height() as i64),
+            )
+        } else {
+            (None, None, None)
+        };
+    let refreshed = RecordAttachment {
+        id: old.id.clone(),
+        file_name: old.file_name.clone(),
+        relative_path: old.relative_path.clone(),
+        mime_type: Some(mime_type),
+        size: Some(metadata.len() as i64),
+        content_sha256: Some(content_sha256.clone()),
+        preview_relative_path,
+        width_px,
+        height_px,
+    };
+    let changed = old.content_sha256 != refreshed.content_sha256
+        || old.size != refreshed.size
+        || old.mime_type != refreshed.mime_type
+        || old.preview_relative_path != refreshed.preview_relative_path
+        || old.width_px != refreshed.width_px
+        || old.height_px != refreshed.height_px;
+    if changed {
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "UPDATE attachments SET mime_type=?3,size=?4,content_sha256=?5,preview_relative_path=?6,width_px=?7,height_px=?8 WHERE id=?1 AND record_id=?2",
+            params![
+                request.attachment_id,
+                request.record_id,
+                refreshed.mime_type,
+                refreshed.size,
+                refreshed.content_sha256,
+                refreshed.preview_relative_path,
+                refreshed.width_px,
+                refreshed.height_px
+            ],
+        )?;
+        transaction.execute(
+            "UPDATE assay_raw_imports SET content_sha256=?3 WHERE attachment_id=?1 AND record_id=?2",
+            params![request.attachment_id, request.record_id, content_sha256],
+        )?;
+        transaction.execute(
+            "UPDATE records SET updated_at=?2 WHERE id=?1",
+            params![request.record_id, request.changed_at],
+        )?;
+        transaction.execute(
+            "INSERT INTO record_changes (id,record_id,field_path,old_value_json,new_value_json,actor_id,changed_at) VALUES (?1,?2,?3,?4,?5,'local_user',?6)",
+            params![
+                request.change_id,
+                request.record_id,
+                format!("attachments.{}", request.attachment_id),
+                attachment_json(&old)?,
+                attachment_json(&refreshed)?,
+                request.changed_at
+            ],
+        )?;
+        transaction.commit()?;
+    }
+    if let Some(old_preview) = &old.preview_relative_path {
+        if Some(old_preview) != refreshed.preview_relative_path.as_ref()
+            && old_preview != &old.relative_path
+        {
+            if let Some(path) = portable_file_path(app_data_root, old_preview) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    Ok(RefreshRecordAttachmentResult {
+        changed,
+        attachment: refreshed,
+    })
+}
+
 pub fn open_record_attachment(
     connection: &Connection,
     app_data_root: &Path,
@@ -948,6 +1385,177 @@ mod tests {
             .query_row("SELECT count(*) FROM attachments", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn attachment_delete_removes_body_reference_and_file_with_audit() {
+        let root = workspace("delete-reference");
+        let directory = root.join("files/attachment-one");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("result.csv"), b"result").unwrap();
+        let mut connection = seeded_connection();
+        connection.execute(
+            "UPDATE records SET current_data_json=?1 WHERE id='r'",
+            [json!({"renderedContent":"before\n[附件](labflow-file://attachment-one)\nafter"}).to_string()],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO attachments (id,record_id,file_name,relative_path,mime_type,size,created_at,content_sha256) VALUES ('attachment-one','r','result.csv','files/attachment-one/result.csv','text/csv',6,'now','old')",
+            [],
+        ).unwrap();
+        let result = delete_record_attachment(
+            &mut connection,
+            &root.join("files"),
+            &DeleteRecordAttachmentRequest {
+                record_id: "r".into(),
+                attachment_id: "attachment-one".into(),
+                change_id: "delete-one".into(),
+                changed_at: "later".into(),
+            },
+        )
+        .unwrap();
+        assert!(result.removed_body_reference);
+        assert!(!directory.exists());
+        let body: String = connection
+            .query_row(
+                "SELECT json_extract(current_data_json,'$.renderedContent') FROM records WHERE id='r'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(body, "before\n\nafter");
+        let attachment_count: i64 = connection
+            .query_row("SELECT count(*) FROM attachments", [], |row| row.get(0))
+            .unwrap();
+        let audit_count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM record_changes WHERE id LIKE 'delete-one-%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(attachment_count, 0);
+        assert_eq!(audit_count, 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn raw_attachment_delete_removes_only_dependent_measurements_and_analyses() {
+        let root = workspace("delete-raw");
+        let directory = root.join("files/raw-one");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("raw.csv"), b"Well,Cq\nA1,20").unwrap();
+        let mut connection = seeded_connection();
+        connection
+            .execute(
+                "UPDATE records SET current_data_json=?1 WHERE id='r'",
+                [json!({"renderedContent":"body","analysisSections":[
+                    {"id":"delta-used","kind":"delta_ct"},
+                    {"id":"delta-delta-used","kind":"delta_delta_ct"},
+                    {"id":"delta-kept","kind":"delta_ct"},
+                    {"id":"delta-delta-kept","kind":"delta_delta_ct"}
+                ]})
+                .to_string()],
+            )
+            .unwrap();
+        connection.execute_batch(
+            "INSERT INTO attachments (id,record_id,file_name,relative_path,created_at) VALUES ('raw-one','r','raw.csv','files/raw-one/raw.csv','now');
+             INSERT INTO assay_plates (id,record_id,name,plate_model,created_at) VALUES ('plate','r','Plate','96','now');
+             INSERT INTO assay_raw_imports (id,record_id,plate_id,attachment_id,metric_key,well_column,measurement_column,content_sha256,imported_at) VALUES ('import','r','plate','raw-one','cq','Well','Cq','old','now');
+             INSERT INTO assay_raw_measurements (id,import_id,well_position,metric_key,numeric_value,text_value,raw_row_json) VALUES ('measurement-one','import','A1','cq',20,'20','{}');
+             INSERT INTO assay_raw_measurements (id,import_id,well_position,metric_key,numeric_value,text_value,raw_row_json) VALUES ('measurement-two','import','A2','cq',21,'21','{}');
+             INSERT INTO qpcr_delta_ct_analyses (id,record_id,name,config_json,result_json,created_at) VALUES ('delta-used','r','Used','{\"includedMeasurementIds\":[\"measurement-one\"]}','{}','now');
+             INSERT INTO qpcr_delta_ct_analyses (id,record_id,name,config_json,result_json,created_at) VALUES ('delta-kept','r','Kept','{\"includedMeasurementIds\":[\"other-measurement\"]}','{}','now');
+             INSERT INTO qpcr_delta_delta_ct_analyses (id,record_id,delta_ct_analysis_id,name,config_json,result_json,created_at) VALUES ('delta-delta-used','r','delta-used','Used 2','{}','{}','now');
+             INSERT INTO qpcr_delta_delta_ct_analyses (id,record_id,delta_ct_analysis_id,name,config_json,result_json,created_at) VALUES ('delta-delta-kept','r','delta-kept','Kept 2','{}','{}','now');",
+        ).unwrap();
+        let result = delete_record_attachment(
+            &mut connection,
+            &root.join("files"),
+            &DeleteRecordAttachmentRequest {
+                record_id: "r".into(),
+                attachment_id: "raw-one".into(),
+                change_id: "delete-raw".into(),
+                changed_at: "later".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(result.deleted_raw_measurements, 2);
+        assert_eq!(result.deleted_analyses, 2);
+        let kept_delta: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM qpcr_delta_ct_analyses WHERE id='delta-kept'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let kept_delta_delta: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM qpcr_delta_delta_ct_analyses WHERE id='delta-delta-kept'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let sections: String = connection
+            .query_row(
+                "SELECT json_extract(current_data_json,'$.analysisSections') FROM records WHERE id='r'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept_delta, 1);
+        assert_eq!(kept_delta_delta, 1);
+        assert!(!sections.contains("delta-used"));
+        assert!(sections.contains("delta-kept"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refresh_updates_changed_file_metadata_and_audits_once() {
+        let root = workspace("refresh");
+        let directory = root.join("files/attachment-one");
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("result.csv");
+        fs::write(&file, b"new result").unwrap();
+        let mut connection = seeded_connection();
+        connection.execute(
+            "INSERT INTO attachments (id,record_id,file_name,relative_path,mime_type,size,created_at,content_sha256) VALUES ('attachment-one','r','result.csv','files/attachment-one/result.csv','text/csv',3,'now','old')",
+            [],
+        ).unwrap();
+        let first = refresh_record_attachment(
+            &mut connection,
+            &root,
+            &RefreshRecordAttachmentRequest {
+                record_id: "r".into(),
+                attachment_id: "attachment-one".into(),
+                change_id: "refresh-one".into(),
+                changed_at: "later".into(),
+            },
+        )
+        .unwrap();
+        assert!(first.changed);
+        assert_eq!(first.attachment.size, Some(10));
+        assert_ne!(first.attachment.content_sha256.as_deref(), Some("old"));
+        let second = refresh_record_attachment(
+            &mut connection,
+            &root,
+            &RefreshRecordAttachmentRequest {
+                record_id: "r".into(),
+                attachment_id: "attachment-one".into(),
+                change_id: "refresh-two".into(),
+                changed_at: "later-again".into(),
+            },
+        )
+        .unwrap();
+        assert!(!second.changed);
+        let audit_count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM record_changes WHERE field_path='attachments.attachment-one'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(audit_count, 1);
         fs::remove_dir_all(root).unwrap();
     }
 
