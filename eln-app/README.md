@@ -2,12 +2,10 @@
 
 LabFlow 是一个 local-first 的 macOS / Windows 实验管理与电子实验记录本（ELN）MVP。实验、Task、Protocol、Record、Sample、Result 和附件元数据保存在用户本机 SQLite，附件文件保存在同一用户数据目录的 `files/`；正式桌面运行时不依赖 Express 或 localhost HTTP API。
 
-## 当前归档版本
+## LabFlow 0.1.9
 
-本版本已经具备：
-
-- Tauri macOS / Windows 桌面应用；macOS 打包 `.app`，Windows 打包 NSIS `.exe` 和 WiX `.msi`。
-- 实验日历：Task 的创建、编辑、删除、状态流转与 24 小时周视图。
+- Tauri 桌面应用在 macOS 上提供 Apple Silicon 版 ZIP 和 DMG，在 Windows x64 上仅发布 NSIS `Setup.exe`。
+- 周日历支持创建、编辑、删除 Task 和更新任务状态。点击「聚焦日程」收起全周都没有安排的小时，点击「全天」恢复 24 小时视图。跨夜任务按日期分段显示，点击任一段可打开原任务。
 - Experiment 内只读 Task 关系图：支持分支、合流与孤立 Task；点击节点可打开既有 Task 详情。
 - 内置细胞复苏、细胞传代、铺板、刺激、RNA 提取、逆转录、qPCR、WB、上清液、ELISA、CCK-8 等 Protocol 执行流程。
 - Protocol Snapshot：创建 Record 时冻结版本与渲染后的实验正文，后续修改 Protocol 不会改写历史 Record。
@@ -82,25 +80,26 @@ src-tauri/target/release/bundle/macos/LabFlow-<version>-Apple-Silicon.zip
 src-tauri/target/release/bundle/macos/LabFlow-<version>-Apple-Silicon.dmg
 ```
 
-Windows 使用 GitHub Actions 的 Windows 托管虚拟机原生构建；在 Windows 开发机上也可执行：
+Windows 发布流程在 GitHub Actions 的 Windows 托管虚拟机中原生构建。要在 Windows 开发机上生成相同格式的安装包，可执行以下命令。
 
 ```powershell
-npm run tauri:build:windows
+npm run prepare:mcp-sidecar
+npx tauri build --bundles nsis
 ```
 
-输出位于 `src-tauri/target/release/bundle/nsis/` 和 `src-tauri/target/release/bundle/msi/`。
+输出位于 `src-tauri/target/release/bundle/nsis/`。
 
 ## macOS 下载与安装
 
-从公开的 [LabFlow Downloads](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.7) 下载 `LabFlow-0.1.7-Apple-Silicon.zip` 或 DMG，安装后将 `LabFlow.app` 放入“应用程序”文件夹即可。本测试版仅支持 Apple Silicon（M1/M2/M3/M4 等）和 macOS 12 或更高版本；0.1.7 内置 `labflow-mcp`，可按 [MCP 安装与使用指南](../docs/product/mcp-user-guide.md)接入 Codex 等本机 Agent。
+从 [LabFlow Downloads](https://github.com/echoechofu/labflow-releases/releases/latest) 下载 `LabFlow-0.1.9-Apple-Silicon.zip` 或 DMG，解压或打开后将 `LabFlow.app` 拖入“应用程序”文件夹。macOS 版支持运行 macOS 12 或更高版本的 Apple Silicon Mac。应用内置 `labflow-mcp`，可按 [MCP 安装与使用指南](../docs/product/mcp-user-guide.md)接入 Codex 等本机 Agent。
 
-如需验证下载完整性，可同时下载 `SHA256SUMS.txt`，将它与 ZIP 放在同一目录，先在终端执行 `shasum -a 256 LabFlow-0.1.7-Apple-Silicon.zip`，再用 `cat SHA256SUMS.txt` 查看官方值。校验是可选步骤；若执行校验而 Hash 不一致，请不要安装并重新下载。
+如需验证下载完整性，可同时下载 `SHA256SUMS-macOS-aarch64.txt`，将它与 ZIP 放在同一目录。先在终端执行 `shasum -a 256 LabFlow-0.1.9-Apple-Silicon.zip`，再用 `cat SHA256SUMS-macOS-aarch64.txt` 查看官方值。若两者不同，请停止安装并重新下载。
 
 当前发布包尚未经过 Apple Developer ID 签名与公证。首次尝试打开后若被 macOS 拦截，请打开“系统设置”→“隐私与安全性”，在“安全性”区域找到 `LabFlow was blocked to protect your Mac`，点击“仍要打开”（Open Anyway），再在确认窗口中点击“打开”。不要删除或移动 `~/Library/Application Support/LabFlow/`，其中保存用户的数据库和附件。
 
 ## Windows 下载与安装
 
-Windows 10/11 x64 0.1.7 测试版提供 NSIS `Setup.exe`。本版本内置 `labflow-mcp` 和 updater；Windows 0.1.5 及更早版本需先手动安装一次 0.1.7，之后才能接收应用内更新。当前 MVP 明确为未签名发布；下载后应先核对 Release 中的 SHA-256，再按 [Windows 安装与 SmartScreen 说明](../docs/product/windows-install.md)安装。
+Windows 10/11 x64 用户可从 [LabFlow Downloads](https://github.com/echoechofu/labflow-releases/releases/latest) 下载 `LabFlow-0.1.9-Windows-x64-Setup.exe`。安装包内置 `labflow-mcp` 和 updater。Windows 0.1.5 及更早版本需先手动安装 0.1.7 或更高版本，之后即可接收应用内更新。安装包没有 Authenticode 签名，可按 [Windows 安装与 SmartScreen 说明](../docs/product/windows-install.md)校验 SHA-256 并安装。
 
 如果学校、医院或企业策略禁止运行未签名程序，请遵守组织策略并联系 IT 管理员，不要尝试绕过管理控制。
 

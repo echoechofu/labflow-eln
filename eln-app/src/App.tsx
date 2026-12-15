@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import "./App.css";
 import "./task-modal.css";
 import type {
@@ -69,31 +76,23 @@ import {
   ProtocolTemplateEditor,
 } from "./ProtocolEditor";
 import { AppUpdater } from "./AppUpdater";
+import {
+  addDays,
+  buildCalendarWeek,
+  type CalendarEntry,
+} from "./calendarLayout";
 
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
-const HOUR_HEIGHT = 64;
+const FOCUS_KEY = "labflow.calendar.focused";
+const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const localDateTime = (d: Date) => {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
-const addDays = (d: Date, n: number) => {
-  const result = new Date(d);
-  result.setDate(result.getDate() + n);
-  return result;
 };
 const startOfWeek = (d: Date) => {
   const result = new Date(d);
   result.setDate(result.getDate() - (result.getDay() || 7) + 1);
   result.setHours(0, 0, 0, 0);
   return result;
-};
-const sameDate = (value: string, d: Date) => {
-  const x = new Date(value);
-  return (
-    x.getFullYear() === d.getFullYear() &&
-    x.getMonth() === d.getMonth() &&
-    x.getDate() === d.getDate()
-  );
 };
 
 function freshTask(): Task {
@@ -433,24 +432,33 @@ function Calendar({
   openExisting: (task: Task) => void;
   create: () => void;
 }) {
-  const visibleExperimentIds = useMemo(
-    () =>
-      new Set(
-        store.experiments.filter(isExperimentVisible).map((item) => item.id),
-      ),
-    [store.experiments],
+  const [focused, setFocused] = useState(() => {
+    try {
+      return localStorage.getItem(FOCUS_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  function changeFocus(value: boolean) {
+    setFocused(value);
+    try {
+      localStorage.setItem(FOCUS_KEY, String(value));
+    } catch {
+      // The view still works when the webview disallows persistent storage.
+    }
+  }
+  const { days, busyRanges } = useMemo(
+    () => buildCalendarWeek(week, store.tasks, store.experiments),
+    [week, store.tasks, store.experiments],
   );
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(week, i)),
-    [week],
-  );
-  const end = addDays(week, 6);
+  const ranges = focused ? busyRanges : [{ start: 0, end: 24 }];
+  const today = new Date().toDateString();
   const format = new Intl.DateTimeFormat("zh-CN", {
     month: "long",
     day: "numeric",
   });
   return (
-    <section className="page">
+    <section className="page calendar-page">
       <header>
         <div>
           <p className="eyebrow">CALENDAR</p>
@@ -463,97 +471,123 @@ function Calendar({
       </header>
       <div className="calendar-toolbar">
         <div className="seg">
-          <button onClick={() => setWeek(addDays(week, -7))}>‹</button>
+          <button
+            aria-label="上一周"
+            onClick={() => setWeek(addDays(week, -7))}
+          >
+            ‹
+          </button>
           <button onClick={() => setWeek(startOfWeek(new Date()))}>今天</button>
-          <button onClick={() => setWeek(addDays(week, 7))}>›</button>
+          <button aria-label="下一周" onClick={() => setWeek(addDays(week, 7))}>
+            ›
+          </button>
         </div>
         <h2>
-          {format.format(week)} – {format.format(end)}
+          {format.format(week)} – {format.format(days[6].date)}
         </h2>
+        <div
+          className="seg calendar-view"
+          role="group"
+          aria-label="日历时间范围"
+        >
+          <button aria-pressed={!focused} onClick={() => changeFocus(false)}>
+            全天
+          </button>
+          <button
+            aria-pressed={focused}
+            title="只显示本周有任务的小时，收起空闲时段"
+            onClick={() => changeFocus(true)}
+          >
+            聚焦日程
+          </button>
+        </div>
       </div>
       <div className="calendar">
-        <div className="time-col">
-          <span>时间</span>
-          {HOURS.map((hour) => (
-            <label key={hour}>{String(hour).padStart(2, "0")}:00</label>
-          ))}
-        </div>
-        {days.map((day) => (
-          <Day
-            key={day.toISOString()}
-            day={day}
-            tasks={store.tasks.filter(
-              (task) =>
-                visibleExperimentIds.has(task.experimentId) &&
-                sameDate(task.start, day),
+        <div className="day-head time-head">时间</div>
+        {days.map(({ date }) => (
+          <div key={date.getTime()} className="day-head">
+            {dayLabel(date.toISOString())}
+            {date.toDateString() === today && <b>{date.getDate()}</b>}
+          </div>
+        ))}
+        {ranges.length === 0 && (
+          <div className="calendar-empty">本周暂无安排</div>
+        )}
+        {ranges.map(({ start, end }, index) => (
+          <Fragment key={start}>
+            {index > 0 && (
+              <div className="calendar-gap">
+                {hourLabel(ranges[index - 1].end)} – {hourLabel(start)} 空闲
+              </div>
             )}
-            experiments={store.experiments}
-            open={openExisting}
-          />
+            <div className="time-col">
+              {Array.from({ length: end - start }, (_, i) => (
+                <span key={i}>{hourLabel(start + i)}</span>
+              ))}
+            </div>
+            {days.map(({ date, entries }) => (
+              <div className="day-col" key={date.getTime()}>
+                {entries.map((entry) =>
+                  entry.startHour >= start && entry.startHour < end ? (
+                    <CalendarTask
+                      key={entry.task.id}
+                      entry={entry}
+                      rangeStart={start}
+                      open={openExisting}
+                    />
+                  ) : null,
+                )}
+              </div>
+            ))}
+          </Fragment>
         ))}
       </div>
     </section>
   );
 }
 
-function Day({
-  day,
-  tasks,
-  experiments,
+function CalendarTask({
+  entry: { task, experiment, startHour, endHour },
+  rangeStart,
   open,
 }: {
-  day: Date;
-  tasks: Task[];
-  experiments: Experiment[];
+  entry: CalendarEntry;
+  rangeStart: number;
   open: (task: Task) => void;
 }) {
-  const today = sameDate(localDateTime(new Date()), day);
+  const time = startHour === 0 ? "00:00" : formatTime(task.start);
+  const end = endHour === 24 ? "24:00" : formatTime(task.end);
+  const duration = endHour - startHour;
+  const label = `${time} – ${end} · ${task.title} · ${experiment.title}`;
   return (
-    <div className="day-col">
-      <div className="day-head">
-        {dayLabel(day.toISOString())}
-        {today && <b>{day.getDate()}</b>}
-      </div>
-      {tasks.map((task) => {
-        const start = new Date(task.start),
-          end = new Date(task.end);
-        const top =
-          51 + (start.getHours() + start.getMinutes() / 60) * HOUR_HEIGHT;
-        const height = Math.max(
-          30,
-          ((end.getTime() - start.getTime()) / 3600000) * HOUR_HEIGHT - 4,
-        );
-        const experiment = experiments.find((x) => x.id === task.experimentId);
-        return (
-          <button
-            key={task.id}
-            className="task-card"
-            style={
-              {
-                top,
-                height,
-                "--task-color": experiment?.color || "#6957e8",
-              } as React.CSSProperties
-            }
-            onClick={() => open(task)}
-          >
-            <i className={`dot ${task.status}`} />
-            <b>
-              {task.title}
-              {task.recordId && (
-                <small className="task-record-indicator" title="已有实验记录">
-                  {" "}
-                  ▧
-                </small>
-              )}
-            </b>
-            <span>
-              {experiment?.title || "未归属实验"} · {formatTime(task.start)}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <button
+      className={duration < 1 ? "task-card compact" : "task-card"}
+      aria-label={label}
+      title={label}
+      style={
+        {
+          "--task-offset": startHour - rangeStart,
+          "--task-duration": duration,
+          "--task-color": experiment.color || "#6957e8",
+        } as React.CSSProperties
+      }
+      onClick={() => open(task)}
+    >
+      <i className={`dot ${task.status}`} />
+      <b>
+        {duration < 1 && `${time} `}
+        {task.title}
+        {task.recordId && (
+          <small className="task-record-indicator" title="已有实验记录">
+            {" "}
+            ▧
+          </small>
+        )}
+      </b>
+      <span>
+        {time} · {experiment.code || experiment.title}
+      </span>
+    </button>
   );
 }
 

@@ -35,6 +35,8 @@ LabFlow 把原本分散在日历、Word、Excel 和文件夹里的实验信息�
 
 在周日历中安排湿实验 Task，将它们归入 Experiment，并连接前后依赖。Task 可以进入对应的执行 Record，让实验计划和实际发生的证据保持关联。
 
+**0.1.9 新增「聚焦日程」**。点击周日历右上角的「聚焦日程」，只显示本周有可见任务的小时。中间的空档收成一行，七天的时间仍然对齐。点击「全天」恢复 24 小时视图，LabFlow 会在本机记住你的选择。
+
 ### 复用方法，同时保留历史事实
 
 使用内置或自建 Protocol，并在不同实验中重复执行。创建 Record 时，LabFlow 会冻结当时的 Protocol 版本快照；以后修改 Protocol 不会改写历史 Record。本次实验的实际参数、操作偏差、观察结果、输入和输出仍然可以单独保存。
@@ -49,10 +51,10 @@ LabFlow 自带常用生物医学实验 Protocol，用户下载后可以直接从
 
 <table>
   <tr>
-    <td colspan="2"><a href="docs/assets/screenshots/weekly-calendar.png"><img src="docs/assets/screenshots/weekly-calendar.png" alt="LabFlow 周日历中的多套生物医学湿实验流程" /></a></td>
+    <td colspan="2"><a href="docs/assets/screenshots/calendar-focus.png"><img src="docs/assets/screenshots/calendar-focus.png" alt="两个模拟实验的聚焦日程，12:00 至 14:00 的空档已收起" /></a></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><strong>按周排期</strong><br />在一张日历中持续看到多套跨天湿实验流程。</td>
+    <td colspan="2" align="center"><strong>聚焦日程</strong><br />上午和下午的实验安排一屏可见，午间两小时的空档只占一行。</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/task-editor.png"><img src="docs/assets/screenshots/task-editor.png" alt="LabFlow Task 编辑窗口中的 Experiment、时间和依赖关系" /></a></td>
@@ -76,7 +78,7 @@ LabFlow 自带常用生物医学实验 Protocol，用户下载后可以直接从
 
 | 工作流 | LabFlow 当前支持 |
 | --- | --- |
-| 实验排期 | 在 24 小时周日历中创建、编辑、关联和完成 Task |
+| 实验排期 | 在「全天」与「聚焦日程」之间切换。跨夜任务按天显示，点击任一段即可编辑原任务。 |
 | 实验上下文 | 将 Task 归入 Experiment、查看只读任务依赖图，并从排期界面隐藏不活跃的 Experiment |
 | Protocol 管理 | 使用内置方法或创建自建 Protocol，保留版本历史和 Record 快照 |
 | 实验 Record | 记录真实操作、偏差、观察结果、图片和任意类型附件 |
@@ -110,8 +112,8 @@ Windows: %APPDATA%\LabFlow\
 
 ## 下载与平台状态
 
-- [macOS 0.1.8 Apple Silicon 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8)：支持 macOS 12 及以上系统。Record 实验文件支持带依赖提示的删除，以及外部编辑后的哈希、大小和图片预览刷新。
-- [Windows 0.1.8 x64 版](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8)：支持 Windows 10/11，提供 Setup.exe 安装包，并包含相同的 Record 实验文件管理与签名应用内更新。
+- [macOS Apple Silicon 版](https://github.com/echoechofu/labflow-releases/releases/latest) 支持 macOS 12 及以上系统。下载 DMG 或 ZIP 即可。
+- [Windows x64 版](https://github.com/echoechofu/labflow-releases/releases/latest) 支持 Windows 10/11。请选择以 `Windows-x64-Setup.exe` 结尾的安装包。
 - [公开安装说明](https://github.com/echoechofu/labflow-releases#readme)
 - [版本更新记录](https://github.com/echoechofu/labflow-releases/blob/main/CHANGELOG.md)
 

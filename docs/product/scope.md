@@ -4,8 +4,9 @@
 
 ## 已实现
 
-- macOS local-first 桌面应用：React UI 通过 Tauri command 访问本地 SQLite 和用户文件目录。
-- Experiment 管理，以及按 Experiment 归属的 Task 日历；Task 可创建、编辑、删除、开始与完成。日历使用 24 小时周视图。
+- LabFlow 0.1.9 支持 macOS 和 Windows。桌面应用的 React UI 通过 Tauri command 访问本地 SQLite 和用户文件目录。
+- 用户可管理 Experiment，并在周日历中创建、编辑、删除、开始和完成所属 Task。
+- 周日历可切换「全天」与「聚焦日程」。聚焦视图按当周可见任务收起空闲的整小时，跨夜任务按日期分段显示。应用在本机记住视图选择。
 - Task 可选择同一 Experiment 的多个上级 Task。系统拒绝自依赖、跨 Experiment 依赖、重复父任务和环；有下游依赖或已有 Record 的 Task 不可删除。
 - 当前 Mac 上的 Codex 可通过本地 stdio MCP 使用 Calendar/Task、Experiment、Protocol（含用户自建 Protocol 删除）和 Record 基础工具；这些操作与 Desktop 共用 Rust service、validation 和 transaction。Codex 不直接访问 SQLite。
 - Experiment 页面可只读展示既有 Task 关系网络（分支、合流、孤立 Task），点击节点打开既有 Task 详情。

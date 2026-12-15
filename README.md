@@ -35,6 +35,8 @@ It is designed for researchers, students, and small biomedical teams who want a 
 
 Schedule wet-lab Tasks in a weekly calendar, organize them under an Experiment, and connect dependent steps. A Task leads into its execution Record, so the plan and the evidence of what happened stay together.
 
+**New in 0.1.9** — Choose **聚焦日程 (Focus)** in the weekly calendar to show only hours with visible Tasks. A single labeled row marks a gap between sessions. All seven days stay aligned. Select **全天 (Full day)** to restore the 24-hour grid. LabFlow remembers your view on this device.
+
 ### Reuse a method without rewriting history
 
 Create built-in or custom Protocols and reuse them across experiments. LabFlow freezes a version snapshot when a Record is created. Later Protocol edits do not change historical Records, while each run can preserve its actual parameters, deviations, observations, inputs, and outputs.
@@ -49,10 +51,10 @@ LabFlow starts with practical biomedical Protocols, so a researcher can begin wi
 
 <table>
   <tr>
-    <td colspan="2"><a href="docs/assets/screenshots/weekly-calendar.png"><img src="docs/assets/screenshots/weekly-calendar.png" alt="LabFlow weekly calendar with multiple biomedical wet-lab workflows" /></a></td>
+    <td colspan="2"><a href="docs/assets/screenshots/calendar-focus.png"><img src="docs/assets/screenshots/calendar-focus.png" alt="Two simulated experiments in Focus view with the noon to 2 pm gap collapsed" /></a></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><strong>Weekly planning</strong><br />Keep several multi-day wet-lab workflows visible in one calendar.</td>
+    <td colspan="2" align="center"><strong>Focus view</strong><br />See the morning and afternoon sessions together. The two-hour break takes one row.</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/screenshots/task-editor.png"><img src="docs/assets/screenshots/task-editor.png" alt="LabFlow Task editor with Experiment assignment, time, and dependencies" /></a></td>
@@ -76,7 +78,7 @@ LabFlow starts with practical biomedical Protocols, so a researcher can begin wi
 
 | Workflow | What LabFlow supports |
 | --- | --- |
-| Experiment scheduling | Create, edit, relate, and complete Tasks in a 24-hour weekly calendar |
+| Experiment scheduling | Switch between full-day and focused views. Open an overnight Task from either day to edit the same schedule. |
 | Experiment context | Group Tasks under an Experiment, inspect their dependency graph, and hide inactive Experiments from planning views |
 | Protocol management | Use built-in methods or create custom Protocols with version history and Record snapshots |
 | Experimental Records | Capture the procedure actually performed, deviations, observations, images, and arbitrary file attachments |
@@ -110,8 +112,8 @@ The workspace contains `labflow.sqlite` and `files/`. Original attachments remai
 
 ## Download and platform status
 
-- [macOS 0.1.8 for Apple Silicon](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8) — macOS 12 or later. Record attachments can be deleted with dependency-aware confirmation, and externally edited files can refresh their hash, size, and image preview.
-- [Windows 0.1.8 for x64](https://github.com/echoechofu/labflow-releases/releases/tag/v0.1.8) — Windows 10/11, distributed as a Setup.exe installer with the same Record attachment management and signed in-app update support.
+- [macOS for Apple Silicon](https://github.com/echoechofu/labflow-releases/releases/latest) — macOS 12 or later. Choose the DMG or ZIP.
+- [Windows x64](https://github.com/echoechofu/labflow-releases/releases/latest) — Windows 10 or 11. Choose the file ending in `Windows-x64-Setup.exe`.
 - [Public installation guide](https://github.com/echoechofu/labflow-releases#readme)
 - [Release changelog](https://github.com/echoechofu/labflow-releases/blob/main/CHANGELOG.md)
 

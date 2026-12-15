@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "labflow"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "calamine",
  "chrono",

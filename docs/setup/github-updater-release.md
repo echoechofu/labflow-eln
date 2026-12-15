@@ -1,6 +1,6 @@
 # GitHub 公开发布与应用内更新
 
-LabFlow 0.1.8 的 macOS 与 Windows 版均使用 Tauri v2 updater，从公开仓库 `echoechofu/labflow-releases` 的最新 GitHub Release 读取 `latest.json`。应用启动时静默检查；发现更高版本后先用系统原生窗口询问是否下载，下载完成并通过 updater 签名校验后，再询问是否安装并重启。
+LabFlow 0.1.9 的 macOS 与 Windows 版均使用 Tauri v2 updater，从公开仓库 `echoechofu/labflow-releases` 的最新 GitHub Release 读取 `latest.json`。应用启动时静默检查。发现更高版本后，系统先询问是否下载，下载完成并通过 updater 签名校验后，再询问是否安装并重启。
 
 ## 两种签名互不替代
 
@@ -11,7 +11,7 @@ LabFlow 0.1.8 的 macOS 与 Windows 版均使用 Tauri v2 updater，从公开仓
 
 ## GitHub Actions secrets
 
-私有源码仓库需要配置两个 secrets：
+源码仓库需要配置两个 secrets：
 
 - `LABFLOW_UPDATER_PRIVATE_KEY`：`~/.tauri/labflow-updater.key` 的完整内容；
 - `LABFLOW_RELEASES_TOKEN`：可向 `echoechofu/labflow-releases` 创建 Release 并上传文件的 token。
@@ -31,22 +31,22 @@ gh secret set LABFLOW_RELEASES_TOKEN \
 
 ## 发布流程
 
-1. 同步修改 `eln-app/package.json`、`eln-app/src-tauri/Cargo.toml` 和 `eln-app/src-tauri/tauri.conf.json` 中的版本。
-2. 将代码推送到私有源码仓库。
-3. 在 Actions 中运行 **Build and publish macOS release** 构建 macOS，运行 **Build and publish Windows release** 构建 Windows。
-4. `release_tag` 必须等于 `v` 加应用版本，例如 `v0.1.8`。
-5. 先保持 `publish=false`，下载并验收 Actions 产生的对应平台 artifact。
-6. 验收通过后，用相同 commit 和 tag 再运行一次并设置 `publish=true`。
+1. 将 `eln-app/package.json`、`eln-app/src-tauri/Cargo.toml` 和 `eln-app/src-tauri/tauri.conf.json` 中的应用版本同步为 `0.1.9`。检查 `package-lock.json` 与 `Cargo.lock` 中的应用版本。
+2. 将代码推送到源码仓库。两条工作流使用相同的提交、发布说明和 `release_tag`。标签须为 `v` 加应用版本，本次为 `v0.1.9`。
+3. 在 Actions 中分别运行 **Build and publish macOS release** 和 **Build and publish Windows release**。先保持 `publish=false`，下载并验收两个平台的构建产物。
+4. 验收通过后，设置 `publish=true`，先运行 macOS 工作流。确认公开 Release 中已包含 macOS 更新包及其 `.sig` 文件。
+5. 再设置 `publish=true` 运行 Windows 工作流。它会读取同一标签的 macOS 签名，上传 Windows 安装包，并用包含两个平台的清单更新 `latest.json`。
+6. 检查公开 Release 的 `latest.json`，确认版本为 `0.1.9`，且 `darwin-aarch64` 与 `windows-x86_64` 均包含对应下载链接和签名。如果重新发布 macOS 包，需再次运行 Windows 发布步骤以恢复双平台清单。
 
-macOS 工作流在 Apple Silicon runner 上构建 ZIP、DMG 和 updater archive，并验证 ad-hoc 签名。Windows 工作流在 Windows runner 上构建 NSIS Setup.exe 和 updater 签名，并验证安装包没有 Authenticode 签名。两边分别生成 SHA-256 文件；公开 Release 的 `latest.json` 同时保留 `darwin-aarch64` 与 `windows-x86_64`。
+macOS 工作流在 Apple Silicon runner 上构建 ZIP、DMG 和 updater archive，验证 ad-hoc 签名，并生成 `SHA256SUMS-macOS-aarch64.txt`。Windows 工作流仅发布 NSIS `Setup.exe` 安装包，生成 updater 签名和 `SHA256SUMS-Windows-x64.txt`，并验证安装包没有 Authenticode 签名。
 
 ## 首次启用和测试
 
-macOS 0.1.6 及更早版本、Windows 0.1.5 及更早版本没有 updater，无法自行发现 0.1.7。现有用户需要手动安装一次对应平台的 0.1.7；从 0.1.7 升级到更高版本时才会出现应用内提醒。
+macOS 0.1.6 及更早版本、Windows 0.1.5 及更早版本没有 updater。用户需要先手动安装对应平台的 0.1.7 或更高版本，之后才会收到应用内更新提醒。
 
-端到端测试必须发布一个版本号更高的 Release，例如在安装 0.1.7 后发布 0.1.8。macOS 与 Windows 分别检查以下过程：
+端到端测试可使用已安装 0.1.8 的 Mac 和 Windows 设备。发布 0.1.9 后，分别检查以下过程。
 
-1. 启动 0.1.7 后出现系统更新确认窗口；
+1. 启动 0.1.8 后出现更新至 0.1.9 的系统确认窗口；
 2. 拒绝时不下载，下次启动仍会提醒；
 3. 接受后显示下载进度；
 4. 下载完成后出现安装与重启确认；

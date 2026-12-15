@@ -6,12 +6,12 @@ on:
       release_tag:
         description: Public labflow-releases tag; must match the app version
         required: true
-        default: v0.1.8
+        default: v0.1.9
         type: string
       release_notes:
         description: Release notes shown in GitHub and the in-app update prompt
         required: true
-        default: LabFlow 0.1.8：Record 实验文件支持删除、依赖清理及外部编辑后的文件信息刷新。
+        default: LabFlow 0.1.9 新增「聚焦日程」。周日历可收起没有任务的整小时，保留七天的时间对齐。跨夜任务按天显示，点击任一段都能打开原任务。
         type: string
       publish:
         description: Publish verified files and latest.json to labflow-releases
